@@ -1,6 +1,6 @@
 # Third-party notices
 
-Shadow Projector uses the components below. CommonLibSSE-NG is distributed under
+Lumbra uses the components below. CommonLibSSE-NG is distributed under
 GPL-3.0-or-later with the additional permissions in EXCEPTIONS.md; the other notices are
 reproduced as required by their licenses.
 

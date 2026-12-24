@@ -92,7 +92,7 @@ namespace sp::engine
         };
 
         // ── State touched ONLY on the main thread (inside the task) ──
-        config::ShadowProjectorConfig g_cfg{};
+        config::LumbraConfig g_cfg{};
         config::UserSettings g_user;  // menu settings, read at the start of each Update
         LightCollector g_collector;
         RE::FormID g_cellId = 0;
@@ -1053,7 +1053,7 @@ namespace sp::engine
         g_casterLimit = limit;
     }
 
-    void ConfigureShadowScene(const config::ShadowProjectorConfig& cfg)
+    void ConfigureShadowScene(const config::LumbraConfig& cfg)
     {
         g_cfg = cfg;
     }

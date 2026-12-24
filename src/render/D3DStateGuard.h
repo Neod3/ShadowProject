@@ -1,5 +1,5 @@
 #pragma once
-// Saves and restores the D3D11 state changed by the Shadow Projector passes:
+// Saves and restores the D3D11 state changed by the Lumbra passes:
 //   - 8 RTVs + DSV (the opaque pass uses MRT; restoring only slot 0 would
 //     unbind slots 1..7);
 //   - N viewports (up to 16);

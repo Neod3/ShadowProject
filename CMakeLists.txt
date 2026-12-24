@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # The vcpkg triplet must be set BEFORE project().
 set(VCPKG_TARGET_TRIPLET "x64-windows-static-md" CACHE STRING "" FORCE)
 
-project(ShadowProjector VERSION 0.1.0 LANGUAGES CXX)
+project(Lumbra VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -75,7 +75,7 @@ set(SP_PURE_SOURCES
     src/core/Alpha.cpp
 )
 
-set(SHADOWPROJECTOR_SOURCES
+set(LUMBRA_SOURCES
     ${SP_PURE_SOURCES}
     src/plugin/Main.cpp
     src/diag/Log.cpp
@@ -96,11 +96,11 @@ set(SHADOWPROJECTOR_SOURCES
 # NAME/AUTHOR/VERSION make cmake generate SKSEPlugin_Version automatically.
 # Do NOT declare that block in Main.cpp.
 add_commonlibsse_plugin(${PROJECT_NAME}
-    NAME              "ShadowProjector"
+    NAME              "Lumbra"
     AUTHOR            "ByOCIRE"
     VERSION           ${PROJECT_VERSION}
     USE_ADDRESS_LIBRARY
-    SOURCES           ${SHADOWPROJECTOR_SOURCES}
+    SOURCES           ${LUMBRA_SOURCES}
 )
 
 # ── Fix: ""sv not found in __<target>Plugin.cpp ───────────────────────────────
@@ -133,25 +133,25 @@ find_package(Catch2 3 CONFIG)
 if(Catch2_FOUND)
     find_package(directxmath CONFIG REQUIRED)
     enable_testing()
-    add_executable(shadow_projector_tests
+    add_executable(lumbra_tests
         tests/core/test_obb.cpp
         tests/core/test_attenuation.cpp
         tests/core/test_alpha.cpp
         ${SP_PURE_SOURCES}
     )
-    target_include_directories(shadow_projector_tests PRIVATE src)
-    target_link_libraries(shadow_projector_tests PRIVATE
+    target_include_directories(lumbra_tests PRIVATE src)
+    target_link_libraries(lumbra_tests PRIVATE
         Catch2::Catch2WithMain
         Microsoft::DirectXMath
     )
     if(MSVC)
-        target_compile_options(shadow_projector_tests PRIVATE /permissive- /Zc:preprocessor /EHsc /W4)
+        target_compile_options(lumbra_tests PRIVATE /permissive- /Zc:preprocessor /EHsc /W4)
     endif()
-    add_test(NAME shadow_projector_tests COMMAND shadow_projector_tests)
+    add_test(NAME lumbra_tests COMMAND lumbra_tests)
 endif()
 
 # ── Post-build: copy the DLL (adjust the path) ────────────────────────────────
 # add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 #     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${PROJECT_NAME}>
-#             "C:/Games/Skyrim AE/Data/SKSE/Plugins/ShadowProjector.dll"
+#             "C:/Games/Skyrim AE/Data/SKSE/Plugins/Lumbra.dll"
 # )

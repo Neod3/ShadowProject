@@ -130,7 +130,7 @@ namespace sp::engine
     [[nodiscard]] bool IsFlameLight(const LightSnapshot& light) noexcept;
 
     // Once, before InstallRenderHook.
-    void ConfigureShadowScene(const config::ShadowProjectorConfig& cfg);
+    void ConfigureShadowScene(const config::LumbraConfig& cfg);
 
     // Schedules an update on the main thread (at most one pending).
     void RequestShadowUpdate();

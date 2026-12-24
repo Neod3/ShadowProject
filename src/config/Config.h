@@ -1,5 +1,5 @@
 #pragma once
-// External configuration (JSON) of Shadow Projector, schema v1.
+// External configuration (JSON) of Lumbra, schema v1.
 //
 // Designed to tolerate errors: an invalid or missing JSON must never bring
 // the game down.
@@ -87,7 +87,7 @@ namespace sp::config
         float lightLogSeconds = 2.0f;     // interval of the light log; 0 = off
     };
 
-    struct ShadowProjectorConfig
+    struct LumbraConfig
     {
         std::uint32_t version = 1;
         GeneralConfig general{};
@@ -100,10 +100,10 @@ namespace sp::config
         UserSettings menu{};  // "menu" section, plus shadow.softness, lights.maxLights and performance.autoDegrade
     };
 
-    // Loads Data/SKSE/Plugins/ShadowProjector/ShadowProjector.json.
+    // Loads Data/SKSE/Plugins/Lumbra/Lumbra.json.
     // On error (missing file, invalid JSON, field with the wrong type), logs the
     // problem and returns the default configuration. Never throws to the caller.
-    [[nodiscard]] ShadowProjectorConfig LoadOrDefault();
+    [[nodiscard]] LumbraConfig LoadOrDefault();
 
     // Settings in use. Can be read and replaced from any thread.
     [[nodiscard]] UserSettings GetUserSettings();

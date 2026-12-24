@@ -1,4 +1,4 @@
-# Shadow Projector
+# Lumbra - Interior Flame Shadows
 
 SKSE plugin for Skyrim Special Edition and Anniversary Edition that makes the flames
 inside interiors (candles, chandeliers, braziers, fireplaces) cast real-time shadows.
@@ -48,7 +48,7 @@ You need Visual Studio with the C++ tools, CMake 3.21 or newer, and vcpkg.
    cmake --build build --config Release
    ```
 
-The plugin is written to `build/Release/ShadowProjector.dll`. Copy it to
+The plugin is written to `build/Release/Lumbra.dll`. Copy it to
 `Data/SKSE/Plugins/`.
 
 Log messages, test names and most files in `docs/` are in Portuguese.

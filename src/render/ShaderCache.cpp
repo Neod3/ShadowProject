@@ -14,7 +14,7 @@ namespace sp::render
 {
     namespace
     {
-        constexpr std::string_view kCacheFolder = "Data/SKSE/Plugins/ShadowProjector/cache/";
+        constexpr std::string_view kCacheFolder = "Data/SKSE/Plugins/Lumbra/cache/";
         constexpr UINT kFlags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
 
         struct FileHeader

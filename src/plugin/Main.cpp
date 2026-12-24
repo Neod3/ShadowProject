@@ -1,4 +1,4 @@
-// SKSE entry point of Shadow Projector.
+// SKSE entry point of Lumbra.
 //
 // Initialization order:
 //   SKSEPluginLoad:
@@ -28,7 +28,7 @@
 
 namespace
 {
-    sp::config::ShadowProjectorConfig g_cfg{};
+    sp::config::LumbraConfig g_cfg{};
     bool g_active = false;  // kPostLoad finished without conflicts -> install the render hook on kDataLoaded
 
     [[nodiscard]] bool IsConflictingPluginLoaded(const sp::config::GeneralConfig& general)
@@ -70,7 +70,7 @@ namespace
         if (IsConflictingPluginLoaded(g_cfg.general))
         {
             logger::info(
-                "Shadow Projector: mod incompativel detectado (general.disableIfDetected); "
+                "Lumbra: mod incompativel detectado (general.disableIfDetected); "
                 "plugin permanece ocioso, sem instalar hooks.");
             return;
         }
@@ -87,7 +87,7 @@ namespace
         // The render hook is installed on kDataLoaded (see the top of the file).
         g_active = true;
 
-        logger::info("Shadow Projector: ativo (Fase 1 -- log de luzes, celula e ambiente; E4 no kDataLoaded).");
+        logger::info("Lumbra: ativo (Fase 1 -- log de luzes, celula e ambiente; E4 no kDataLoaded).");
     }
 }
 
@@ -99,24 +99,24 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
     SKSE::Init(skse, { .trampoline = true, .trampolineSize = 64 });
     sp::diag::InitLogging();
 
-    logger::info("Shadow Projector: carregando...");
+    logger::info("Lumbra: carregando...");
 
     g_cfg = sp::config::LoadOrDefault();
     sp::diag::SetLogLevel(g_cfg.general.logLevel);
 
     if (!g_cfg.general.enabled)
     {
-        logger::info("Shadow Projector: desativado via configuracao (general.enabled=false).");
+        logger::info("Lumbra: desativado via configuracao (general.enabled=false).");
         return true;
     }
 
     const auto* messaging = SKSE::GetMessagingInterface();
     if (!messaging || !messaging->RegisterListener(OnSKSEMessage))
     {
-        logger::error("Shadow Projector: falha ao registrar listener SKSE; plugin ocioso.");
+        logger::error("Lumbra: falha ao registrar listener SKSE; plugin ocioso.");
         return true;
     }
 
-    logger::info("Shadow Projector: carregado; hooks serao instalados no kPostLoad.");
+    logger::info("Lumbra: carregado; hooks serao instalados no kPostLoad.");
     return true;
 }

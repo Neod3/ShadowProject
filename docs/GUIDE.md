@@ -1,4 +1,4 @@
-# Shadow Projector 0.1.0
+# Lumbra - Interior Flame Shadows 0.1.0
 
 By ByOCIRE
 
@@ -31,7 +31,7 @@ decoration only: they glow, but they have no light of their own, so they cast no
 ## Installation (Mod Organizer 2)
 
 1. Install and test the requirements and your lighting mod.
-2. Drag the Shadow Projector `.zip` file into MO2 and enable the mod.
+2. Drag the Lumbra `.zip` file into MO2 and enable the mod.
 3. Start the game through SKSE and enter an interior with candles.
 
 There is no plugin file (`.esp`), and nothing is written to your save.
@@ -40,12 +40,12 @@ There is no plugin file (`.esp`), and nothing is written to your save.
 keeps your settings.
 
 **When you change lighting mods:** clear the Community Shaders shader cache (in MO2 it is
-usually in `overwrite/ShaderCache`). The Shadow Projector cache does not need to be
+usually in `overwrite/ShaderCache`). The Lumbra cache does not need to be
 deleted.
 
 ## Settings
 
-Open the SKSE Menu Framework menu and go to **Shadow Projector > Settings**.
+Open the SKSE Menu Framework menu and go to **Lumbra > Settings**.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -59,7 +59,7 @@ Open the SKSE Menu Framework menu and go to **Shadow Projector > Settings**.
 **With ReLight:** if the shadows look too weak, raise the strength. If the walls around
 windows get too dark, lower it a little.
 
-The settings are saved in `SKSE/Plugins/ShadowProjector/ShadowProjector.json`. The file is
+The settings are saved in `SKSE/Plugins/Lumbra/Lumbra.json`. The file is
 created the first time you change something. With MO2 it may appear in the `overwrite`
 folder.
 
@@ -76,7 +76,7 @@ folder.
 
 | Mod | Status |
 |---|---|
-| Lamplighter | Not compatible. Shadow Projector turns itself off if it finds it |
+| Lamplighter | Not compatible. Lumbra turns itself off if it finds it |
 | ENB | Not tested |
 | Windows with PBR materials | Not tested; they may look darker in shadow |
 
@@ -91,7 +91,7 @@ folder.
 
 In `Documents/My Games/Skyrim Special Edition/SKSE/`:
 
-1. `ShadowProjector.log`: it is replaced every time the game starts.
+1. `Lumbra.log`: it is replaced every time the game starts.
 2. `crash-(date and time).log`: it only exists if you use a crash logger.
 
 ## Uninstalling

@@ -13,7 +13,7 @@ namespace sp::config
     namespace
     {
         constexpr std::string_view kConfigPath =
-            "Data/SKSE/Plugins/ShadowProjector/ShadowProjector.json";
+            "Data/SKSE/Plugins/Lumbra/Lumbra.json";
 
         template <typename T>
         void ReadField(const nlohmann::json& j, const char* key, T& out)
@@ -160,9 +160,9 @@ namespace sp::config
         }
     }
 
-    static ShadowProjectorConfig Load()
+    static LumbraConfig Load()
     {
-        ShadowProjectorConfig cfg{};
+        LumbraConfig cfg{};
 
         std::ifstream file{ std::string(kConfigPath) };
         if (!file.is_open())
@@ -214,7 +214,7 @@ namespace sp::config
         return cfg;
     }
 
-    ShadowProjectorConfig LoadOrDefault()
+    LumbraConfig LoadOrDefault()
     {
         auto cfg = Load();
         SetUserSettings(cfg.menu);

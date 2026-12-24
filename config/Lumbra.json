@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "general": {
+    "enabled": true,
+    "interiorsOnly": true,
+    "disableIfDetected": ["Lamplighter.dll"],
+    "logLevel": "info"
+  },
+  "lights": {
+    "maxLights": 32,
+    "maxOccludersPerLight": 12,
+    "movingLightUpdateHz": 30
+  },
+  "shadow": {
+    "strength": 1.0,
+    "alphaMax": 0.85,
+    "softness": 0.35,
+    "ambientWeight": 0.3,
+    "epsilon": 0.001
+  },
+  "ambient": {
+    "source": "cell",
+    "refreshSeconds": 1.0
+  },
+  "occluders": {
+    "defaultMode": "bounds",
+    "excludeTransparent": true,
+    "includeDoors": true,
+    "includeActors": false
+  },
+  "performance": {
+    "budgetMsGpu": 0.0,
+    "autoDegrade": true
+  },
+  "debug": {
+    "overlayMode": "off",
+    "lightLogSeconds": 2.0
+  }
+}

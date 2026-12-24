@@ -135,7 +135,7 @@ namespace sp::ui
             }
             if (g_saveFailed)
             {
-                g_api.TextWrapped("%s", "Could not save. The settings will last until you close the game; see ShadowProjector.log.");
+                g_api.TextWrapped("%s", "Could not save. The settings will last until you close the game; see Lumbra.log.");
             }
         }
     }  // namespace
@@ -145,7 +145,7 @@ namespace sp::ui
         const auto module = ::GetModuleHandleW(L"SKSEMenuFramework.dll");
         if (!module)
         {
-            logger::info("Menu: SKSE Menu Framework ausente; valem os ajustes do ShadowProjector.json.");
+            logger::info("Menu: SKSE Menu Framework ausente; valem os ajustes do Lumbra.json.");
             return;
         }
         bool ok = true;
@@ -163,10 +163,10 @@ namespace sp::ui
         ok &= Load(module, "igIsItemDeactivatedAfterEdit", g_api.IsItemDeactivatedAfterEdit);
         if (!ok)
         {
-            logger::warn("Menu: nao registrado; valem os ajustes do ShadowProjector.json.");
+            logger::warn("Menu: nao registrado; valem os ajustes do Lumbra.json.");
             return;
         }
-        g_api.AddSectionItem("Shadow Projector/Settings", Render);
-        logger::info("Menu: registrado no SKSE Menu Framework (Shadow Projector > Settings).");
+        g_api.AddSectionItem("Lumbra/Settings", Render);
+        logger::info("Menu: registrado no SKSE Menu Framework (Lumbra > Settings).");
     }
 }  // namespace sp::ui

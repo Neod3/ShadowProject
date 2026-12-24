@@ -1,6 +1,6 @@
 #pragma once
 // Compiles the embedded shaders outside the render thread and keeps the result in
-// Data/SKSE/Plugins/ShadowProjector/cache/, one file per shader. The file is only valid
+// Data/SKSE/Plugins/Lumbra/cache/, one file per shader. The file is only valid
 // for the same source and the same compiler; otherwise it is made again. If it cannot be
 // written, the shaders are compiled every time the game starts.
 
