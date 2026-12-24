@@ -1,0 +1,12 @@
+{
+  "models": {
+    "furniture/table01.nif": {
+      "castShadow": true,
+      "boxes": [
+        { "center": [0, 0, 70], "half": [60, 40, 4], "rotation": [0, 0, 0, 1] },
+        { "center": [50, 30, 35], "half": [4, 4, 35], "rotation": [0, 0, 0, 1] }
+      ]
+    },
+    "clutter/candle01.nif": { "castShadow": false }
+  }
+}
