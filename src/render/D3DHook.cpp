@@ -553,7 +553,7 @@ namespace sp::render
                 return;
             }
 
-            if (!config::GetUserSettings().shadows)
+            if (!config::ShadowsEnabled())
             {
                 CountStage(Stage::kOverlayOff);
                 return;
@@ -584,7 +584,21 @@ namespace sp::render
             static void thunk(RE::BSShaderAccumulator* a_this, std::uint32_t a_renderFlags)
             {
                 func(a_this, a_renderFlags);  // the original (or the CS thunk, if it hooked first)
-                OnPostOpaque();
+                static bool failed = false;
+                if (failed)
+                {
+                    return;
+                }
+                // An exception escaping from here would crash the game.
+                try
+                {
+                    OnPostOpaque();
+                }
+                catch (const std::exception& e)
+                {
+                    failed = true;
+                    logger::critical("Sombra: falha ao desenhar ({}); sombras desligadas ate' reiniciar o jogo.", e.what());
+                }
             }
             static inline REL::Relocation<decltype(thunk)> func;
         };
@@ -608,11 +622,8 @@ namespace sp::render
                     {
                         continue;
                     }
-                    auto settings = config::GetUserSettings();
-                    settings.shadows = !settings.shadows;
-                    config::SetUserSettings(settings);
-                    logger::info("NUMPAD8 -- sombras {}.", settings.shadows ? "LIGADAS" : "DESLIGADAS");
-                    config::SaveUserSettings();
+                    const bool on = config::ToggleShadows();
+                    logger::info("NUMPAD8 -- sombras {}.", on ? "LIGADAS" : "DESLIGADAS");
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }

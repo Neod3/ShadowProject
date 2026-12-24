@@ -15,6 +15,8 @@ namespace sp::render
         using Microsoft::WRL::ComPtr;
 
         constexpr std::uint32_t kMaxRendersPerFrame = 2;
+        constexpr auto kHiddenRefresh = std::chrono::seconds(1);  // off-screen map: at most once per second
+        constexpr std::uint64_t kHiddenTurn = 8;  // every this many frames, an off-screen map gets its turn
         constexpr float kFadeSeconds = 0.4f;
         // Nothing closer to the flame than this casts: wick, rim of the candlestick.
         constexpr float kNear = 5.f;
@@ -239,14 +241,29 @@ float CutPSMain(CutVaryings i) : SV_Depth
         return n;
     }
 
-    void ShadowMaps::Update(ID3D11DeviceContext* a_ctx, const engine::ShadowFrame& a_frame)
+    void ShadowMaps::Update(ID3D11DeviceContext* a_ctx, const engine::ShadowFrame& a_frame, std::uint32_t a_onScreen)
     {
         ++frame_;
         const auto now = std::chrono::steady_clock::now();
         const float dt = std::clamp(std::chrono::duration<float>(now - last_).count(), 0.f, 0.1f);
         last_ = now;
 
-        std::vector<const engine::ShadowCaster*> stale;
+        // Queue order. No map yet comes before an old map, on screen and off screen alike:
+        // turning the camera must not reveal a flame without a shadow.
+        enum Turn
+        {
+            kNew,
+            kOld,
+            kHiddenNew,
+            kHiddenOld
+        };
+        struct Stale
+        {
+            const engine::ShadowCaster* caster;
+            Turn turn;
+        };
+        static_assert(core::kMaxLights <= 32);
+        std::vector<Stale> stale;
         for (std::uint32_t i = 0; i < a_frame.casterCount; ++i)
         {
             const auto& c = a_frame.casters[i];
@@ -262,19 +279,32 @@ float CutPSMain(CutVaryings i) : SV_Depth
             }
             if (c.geometry && (!s.valid || s.geometryId != c.geometry->id || s.range != c.mapRange || !Same(s.position, c.position)))
             {
-                stale.push_back(&c);
+                const bool hidden = !(a_onScreen >> i & 1u);
+                if (!hidden || !s.valid || now - s.renderedAt >= kHiddenRefresh)
+                {
+                    stale.push_back({ &c, hidden ? (s.valid ? kHiddenOld : kHiddenNew) : (s.valid ? kOld : kNew) });
+                }
             }
         }
 
-        // Those without a map come first; then, the oldest map.
-        std::ranges::sort(stale, [this](const auto* a, const auto* b) {
-            const auto& sa = slots_[a->slot];
-            const auto& sb = slots_[b->slot];
-            return sa.valid != sb.valid ? !sa.valid : sa.lastRender < sb.lastRender;
+        // Within the same turn, the oldest map first.
+        std::ranges::sort(stale, [this](const Stale& a, const Stale& b) {
+            return a.turn != b.turn ? a.turn < b.turn : slots_[a.caster->slot].lastRender < slots_[b.caster->slot].lastRender;
         });
+        const auto isHidden = [](const Stale& s) { return s.turn >= kHiddenNew; };
         if (stale.size() > kMaxRendersPerFrame)
         {
+            const auto waiting = std::ranges::find_if(stale, isHidden);
+            if (waiting - stale.begin() >= static_cast<std::ptrdiff_t>(kMaxRendersPerFrame) && waiting != stale.end() &&
+                frame_ - lastHidden_ >= kHiddenTurn)
+            {
+                stale[kMaxRendersPerFrame - 1] = *waiting;
+            }
             stale.resize(kMaxRendersPerFrame);
+        }
+        if (std::ranges::any_of(stale, isHidden))
+        {
+            lastHidden_ = frame_;
         }
         if (stale.empty())
         {
@@ -300,9 +330,10 @@ float CutPSMain(CutVaryings i) : SV_Depth
         a_ctx->PSSetConstantBuffers(0, 1, cbs);
         a_ctx->PSSetSamplers(0, 1, cutSampler_.GetAddressOf());
 
-        for (const auto* c : stale)
+        for (const auto& s : stale)
         {
-            Render(a_ctx, c->slot, *c);
+            Render(a_ctx, s.caster->slot, *s.caster);
+            slots_[s.caster->slot].renderedAt = now;
         }
         a_ctx->OMSetRenderTargets(0, nullptr, nullptr);
     }

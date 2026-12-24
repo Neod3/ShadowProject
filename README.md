@@ -1,14 +1,15 @@
 # Shadow Projector
 
-SKSE plugin for Skyrim Anniversary Edition that makes the flames inside interiors
-(candles, chandeliers, braziers, fireplaces) cast real-time shadows. It works on
-top of Community Shaders.
+SKSE plugin for Skyrim Special Edition and Anniversary Edition that makes the flames
+inside interiors (candles, chandeliers, braziers, fireplaces) cast real-time shadows.
+It works on top of Community Shaders.
 
 For installation, settings and known limitations, see [docs/GUIDE.md](docs/GUIDE.md).
 
 ## Requirements
 
-- Skyrim AE 1.7.104 (the only version tested) and the matching SKSE64
+- Skyrim 1.7.104 (tested), 1.6.1170 or 1.5.97 (same DLL, not tested in game yet) and
+  the matching SKSE64
 - Address Library for SKSE Plugins
 - Community Shaders 2.0.8 (the version tested)
 - SKSE Menu Framework (optional)
@@ -16,9 +17,9 @@ For installation, settings and known limitations, see [docs/GUIDE.md](docs/GUIDE
 ## How it works
 
 - `engine/` reads the active lights and nearby models on the main thread and
-  decides which lights are flames.
+  decides which lights are flames. The model scan is split over several frames.
 - `render/ShadowMaps` draws one small cube shadow map per flame, and redraws it only
-  when something changes.
+  when something changes. Flames off screen are updated last and less often.
 - `render/OverlayPass` runs after Community Shaders finishes its deferred lighting.
   For each pixel it estimates how much light came from the blocked flames and removes
   that share.

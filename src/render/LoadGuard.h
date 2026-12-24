@@ -42,6 +42,10 @@ namespace sp::render
             frames_.push_back(ms);
             if (a_now - windowStart_ < kWindow || costs_.size() < kMinSamples)
             {
+                if (frames_.size() >= kMaxFrames)
+                {
+                    Restart(a_now);  // no cost measured by the GPU: the list must not grow forever
+                }
                 return false;
             }
             const float frame = Median(frames_);
@@ -69,6 +73,7 @@ namespace sp::render
         static constexpr float kSlowFrameMs = 17.5f;  // below about 57 FPS
         static constexpr auto kWindow = std::chrono::seconds(2);
         static constexpr std::size_t kMinSamples = 20;
+        static constexpr std::size_t kMaxFrames = 10000;
         static constexpr auto kMinWait = std::chrono::seconds(10);
         static constexpr auto kMaxWait = std::chrono::seconds(320);
 

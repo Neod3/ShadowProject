@@ -156,6 +156,10 @@ namespace sp::engine
                 lightPos = nl->world.translate;
             }
             const DirectX::XMFLOAT3 pos{ lightPos.x, lightPos.y, lightPos.z };
+            if (!std::isfinite(pos.x + pos.y + pos.z))
+            {
+                continue;  // an invalid position would break the sort below
+            }
 
             // Stable id: reused if the light was already tracked.
             Tracked t{};
@@ -266,6 +270,10 @@ namespace sp::engine
                     continue;
                 }
                 const auto& at = nl->world.translate;
+                if (!std::isfinite(at.x + at.y + at.z))
+                {
+                    continue;
+                }
                 LightSnapshot s{};
                 s.light = bl;
                 s.position = { at.x, at.y, at.z };

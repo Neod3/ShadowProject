@@ -139,5 +139,8 @@ namespace sp::engine
     // out fade away. Any thread.
     void SetCasterLimit(std::uint32_t limit);
 
+    // Worst frame of the CPU update since the last call (for the log).
+    [[nodiscard]] float TakeUpdatePeakMs();
+
     [[nodiscard]] ShadowFrame CopyShadowFrame();
 }  // namespace sp::engine

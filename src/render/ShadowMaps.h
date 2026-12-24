@@ -32,14 +32,17 @@ namespace sp::render
             float shown = 0.f;  // 0..1: gradual fade in after the first draw
             bool valid = false;
             std::uint64_t lastRender = 0;
+            std::chrono::steady_clock::time_point renderedAt{};
         };
 
         static void PrepareShaders();
         [[nodiscard]] bool Create(ID3D11Device* a_dev);
 
-        // Redraws the maps that changed (a few per frame). Changes the context state:
-        // call with a live D3DStateGuard.
-        void Update(ID3D11DeviceContext* a_ctx, const engine::ShadowFrame& a_frame);
+        // Redraws the maps that changed (a few per frame). Those on screen come first; off
+        // screen the map updates more slowly, but never stops. a_onScreen: bit n =
+        // a_frame.casters[n] reaches the screen. Changes the context state: call with a
+        // live D3DStateGuard.
+        void Update(ID3D11DeviceContext* a_ctx, const engine::ShadowFrame& a_frame, std::uint32_t a_onScreen);
 
         [[nodiscard]] const Slot& Get(std::uint32_t a_index) const { return slots_[a_index]; }
         [[nodiscard]] ID3D11ShaderResourceView* SRV() const { return srv_.Get(); }
@@ -53,6 +56,7 @@ namespace sp::render
 
         std::array<Slot, core::kMaxLights> slots_{};
         std::uint64_t frame_ = 0;
+        std::uint64_t lastHidden_ = 0;  // frame of the last off-screen map redraw
         std::uint32_t renderCount_ = 0;
         std::chrono::steady_clock::time_point last_{};
 

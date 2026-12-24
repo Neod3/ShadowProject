@@ -76,7 +76,7 @@ Texture2D<float4> Shade : register(t5);  // SmoothMain only, see ShadeAt: rgb = 
 TextureCubeArray<float> Maps : register(t3);
 Texture2D<float4> Normals : register(t4);  // CS G-buffer: xy = camera space normal
 SamplerComparisonState MapSampler : register(s0);
-SamplerState RawSampler : register(s1);  // empty = D3D default; for Gather only
+SamplerState RawSampler : register(s1);  // for Gather only
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
 static const float kCalibratedOthers = 0.3;  // config.h: measured ambientWeight
@@ -597,6 +597,7 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
         {
             if (FAILED(a_dev->CreateQuery(&disjoint, s.disjoint.GetAddressOf())) ||
                 FAILED(a_dev->CreateQuery(&stamp, s.begin.GetAddressOf())) ||
+                FAILED(a_dev->CreateQuery(&stamp, s.middle.GetAddressOf())) ||
                 FAILED(a_dev->CreateQuery(&stamp, s.end.GetAddressOf())))
             {
                 logger::warn("Sombra: sem timestamp queries; custo de GPU nao sera medido.");
@@ -610,10 +611,12 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
     {
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
         UINT64 t0 = 0;
+        UINT64 maps = 0;
         UINT64 t1 = 0;
         // DONOTFLUSH and no waiting: if it is not ready yet, tries again later.
         if (a_ctx->GetData(a_slot.disjoint.Get(), &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
             a_ctx->GetData(a_slot.begin.Get(), &t0, sizeof(t0), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+            a_ctx->GetData(a_slot.middle.Get(), &maps, sizeof(maps), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
             a_ctx->GetData(a_slot.end.Get(), &t1, sizeof(t1), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK)
         {
             return std::nullopt;
@@ -623,8 +626,15 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
         {
             return std::nullopt;
         }
-        const auto ms = static_cast<float>(static_cast<double>(t1 - t0) * 1000.0 / static_cast<double>(dj.Frequency));
+        const auto toMs = [&](UINT64 a_ticks) {
+            return static_cast<float>(static_cast<double>(a_ticks) * 1000.0 / static_cast<double>(dj.Frequency));
+        };
+        const auto ms = toMs(t1 - t0);
         samples_.push_back(ms);
+        if (a_slot.drewMaps && maps >= t0)
+        {
+            mapSamples_.push_back(toMs(maps - t0));
+        }
         return ms;
     }
 
@@ -647,6 +657,14 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
         return measured;
     }
 
+    void GpuTimer::MapsDone(ID3D11DeviceContext* a_ctx)
+    {
+        if (active_)
+        {
+            a_ctx->End(slots_[next_].middle.Get());
+        }
+    }
+
     void GpuTimer::End(ID3D11DeviceContext* a_ctx, std::uint32_t a_casters, std::uint32_t a_mapsRendered)
     {
         maps_ += a_mapsRendered;
@@ -656,6 +674,7 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
             a_ctx->End(s.end.Get());
             a_ctx->End(s.disjoint.Get());
             s.pending = true;
+            s.drewMaps = a_mapsRendered > 0;
             next_ = (next_ + 1) % slots_.size();
         }
         const auto now = std::chrono::steady_clock::now();
@@ -665,8 +684,12 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
             // frames measure the wait, not the cost (see render/LoadGuard.h).
             std::ranges::sort(samples_);
             const auto waits = samples_.end() - std::ranges::upper_bound(samples_, 8.f);
-            logger::info("Sombra: custo na GPU {:.2f} ms (mediana de {}; {} acima de 8 ms), {} chamas agora, {} mapas refeitos.",
-                samples_[samples_.size() / 2], samples_.size(), waits, a_casters, maps_);
+            std::ranges::sort(mapSamples_);
+            logger::info("Sombra: custo na GPU {:.2f} ms (mediana de {}; {} acima de 8 ms), {} chamas agora, {} mapas refeitos "
+                         "({:.2f} ms nos {} quadros que refizeram) | CPU: pior quadro {:.2f} ms.",
+                samples_[samples_.size() / 2], samples_.size(), waits, a_casters, maps_,
+                mapSamples_.empty() ? 0.f : mapSamples_[mapSamples_.size() / 2], mapSamples_.size(), engine::TakeUpdatePeakMs());
+            mapSamples_.clear();
             maps_ = 0;
             samples_.clear();
             nextLog_ = now + std::chrono::seconds(10);
@@ -737,10 +760,16 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
         rsd.CullMode = D3D11_CULL_NONE;
         rsd.DepthClipEnable = TRUE;
 
+        D3D11_SAMPLER_DESC raw{};
+        raw.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        raw.AddressU = raw.AddressV = raw.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        raw.MaxLOD = D3D11_FLOAT32_MAX;
+
         if (FAILED(a_dev->CreateVertexShader(vsCode.data(), vsCode.size(), nullptr, vs_.GetAddressOf())) ||
             FAILED(a_dev->CreatePixelShader(psCode.data(), psCode.size(), nullptr, ps_.GetAddressOf())) ||
             FAILED(a_dev->CreatePixelShader(smoothCode.data(), smoothCode.size(), nullptr, smoothPs_.GetAddressOf())) ||
             FAILED(a_dev->CreateBuffer(&cbDesc, nullptr, cb_.GetAddressOf())) ||
+            FAILED(a_dev->CreateSamplerState(&raw, rawSampler_.GetAddressOf())) ||
             FAILED(a_dev->CreateBlendState(&bd, blend_.GetAddressOf())) ||
             FAILED(a_dev->CreateDepthStencilState(&dsd, noDepth_.GetAddressOf())) ||
             FAILED(a_dev->CreateRasterizerState(&rsd, raster_.GetAddressOf())))
@@ -846,6 +875,9 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
         }
 
         D3DStateGuard guard(a_ctx);
+        // The game may have left the scene bound as a texture, and here it is the target.
+        ID3D11ShaderResourceView* noSrvs[6]{};
+        a_ctx->PSSetShaderResources(0, 6, noSrvs);
 
         if (const auto cost = timer_.Begin(a_ctx))  // the maps and the scene copy are part of the cost
         {
@@ -857,7 +889,19 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
             logger::info("Protecao de desempenho: nivel {} de {} (quadro {:.1f} ms, sombra {:.2f} ms).", guard_.Level(),
                 LoadGuard::kLevels - 1, guard_.FrameMs(), guard_.CostMs());
         }
-        maps_.Update(a_ctx, a_frame);
+        const Frustum view(a_cam);
+        std::uint32_t onScreen = 0;
+        for (std::uint32_t n = 0; n < a_frame.casterCount; ++n)
+        {
+            const auto& c = a_frame.casters[n];
+            const auto& map = maps_.Get(c.slot);  // the stored map may be one step behind the light
+            if (view.Reaches(c.position, c.mapRange) || (map.valid && map.lightId == c.id && view.Reaches(map.position, c.radius)))
+            {
+                onScreen |= 1u << n;
+            }
+        }
+        maps_.Update(a_ctx, a_frame, onScreen);
+        timer_.MapsDone(a_ctx);
         ID3D11ShaderResourceView* sceneSRV =
             a_albedoSRV && a_mode == OverlayMode::kShadow ? CopyScene(a_dev, a_ctx, a_scene) : nullptr;
 
@@ -874,7 +918,6 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
         cb.viewAxis[0].w = a_normalSRV ? 1.f : 0.f;
         cb.counts[2] = smooth ? 2u : static_cast<std::uint32_t>(a_mode);
         cb.counts[3] = a_frame.roomBoxCount;
-        const Frustum view(a_cam);
         for (std::uint32_t n = 0; n < a_frame.casterCount; ++n)
         {
             const auto& c = a_frame.casters[n];
@@ -944,15 +987,8 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
 
         ID3D11ShaderResourceView* srvs[] = { a_depthSRV, sceneSRV, sceneSRV ? a_albedoSRV : nullptr, maps_.SRV(), a_normalSRV };
         a_ctx->PSSetShaderResources(0, 5, srvs);
-        ID3D11SamplerState* samplers[] = { maps_.Sampler() };
-        a_ctx->PSSetSamplers(0, 1, samplers);
-        // s1 is empty in our draw; the guard only handles s0.
-        ComPtr<ID3D11ShaderResourceView> oldShade;  // same for t5
-        a_ctx->PSGetShaderResources(5, 1, oldShade.GetAddressOf());
-        ComPtr<ID3D11SamplerState> oldSampler1;
-        a_ctx->PSGetSamplers(1, 1, oldSampler1.GetAddressOf());
-        ID3D11SamplerState* noSampler = nullptr;
-        a_ctx->PSSetSamplers(1, 1, &noSampler);
+        ID3D11SamplerState* samplers[] = { maps_.Sampler(), rawSampler_.Get() };
+        a_ctx->PSSetSamplers(0, 2, samplers);
         ID3D11Buffer* cbs[] = { cb_.Get() };
         a_ctx->PSSetConstantBuffers(0, 1, cbs);
 
@@ -986,10 +1022,5 @@ float4 SmoothMain(float4 pos : SV_Position) : SV_Target
             glow_.Draw(a_ctx, lit, a_cam.invViewProjRow, a_cam.origin, a_vp);
         }
         timer_.End(a_ctx, a_frame.casterCount, maps_.TakeRenderCount());
-
-        ID3D11ShaderResourceView* nullSrvs[5]{};
-        a_ctx->PSSetShaderResources(0, 5, nullSrvs);
-        a_ctx->PSSetShaderResources(5, 1, oldShade.GetAddressOf());
-        a_ctx->PSSetSamplers(1, 1, oldSampler1.GetAddressOf());
     }
 }  // namespace sp::render

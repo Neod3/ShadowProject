@@ -36,6 +36,10 @@ namespace sp::engine
         constexpr float kMovedRange = 8.f;      // from here on the light has really moved
         constexpr auto kMeshRefresh = std::chrono::milliseconds(500);
         constexpr auto kLogInterval = std::chrono::seconds(5);
+        // The scene scan is split: each frame scans for this long and stops. In Dragonsreach the
+        // whole scan can exceed 8 ms, which is a visible hitch in a single frame.
+        constexpr auto kScanSlice = std::chrono::microseconds(1000);
+        constexpr int kListsPerUpdate = 4;  // mesh lists rebuilt per frame
 
         std::atomic<std::uint32_t> g_casterLimit{ core::kMaxLights };
 
@@ -66,7 +70,25 @@ namespace sp::engine
             std::size_t clear = 0;   // semi-transparent, or a plant
             std::size_t faded = 0;   // opacity below 1
             std::size_t badBuffer = 0;
-            float ms = 0.f;
+            float ms = 0.f;    // sum over all frames
+            float peak = 0.f;  // worst frame
+            std::uint32_t slices = 0;
+        };
+
+        // Scene scan in progress. Stores ids, never pointers: between one frame and the next
+        // the game may delete the object.
+        struct MeshScan
+        {
+            struct Item
+            {
+                RE::FormID id = 0;
+                bool close = false;
+            };
+            std::vector<Item> queue;
+            std::size_t next = 0;
+            std::vector<CachedMesh> meshes;
+            std::shared_ptr<std::vector<GlowMesh>> glow = std::make_shared<std::vector<GlowMesh>>();
+            ScanStats stats;
         };
 
         // ── State touched ONLY on the main thread (inside the task) ──
@@ -78,7 +100,10 @@ namespace sp::engine
         // destroyed: when the game closes, the engine may already be gone.
         auto& g_meshes = *new std::vector<CachedMesh>;
         auto& g_glow = *new std::shared_ptr<const std::vector<GlowMesh>>;
-        std::uint64_t g_meshVersion = 0;
+        auto& g_scanJob = *new std::optional<MeshScan>;  // empty = none in progress
+        std::uint64_t g_meshVersion = 0;  // changes only when the content changes
+        std::uint64_t g_meshHash = 0;
+        bool g_cellScanned = false;  // the first scan of a cell runs whole, so that shadows do not take long
         std::uint64_t g_geometryId = 0;
         ScanStats g_scan;
         std::vector<RoomBox> g_roomBoxes;
@@ -100,6 +125,8 @@ namespace sp::engine
         Clock::time_point g_nextLog{};
 
         std::atomic_bool g_updatePending{ false };
+        std::atomic_bool g_failed{ false };
+        std::atomic<float> g_updatePeakMs{ 0.f };
         std::mutex g_frameLock;
         auto& g_frame = *new ShadowFrame;
 
@@ -194,7 +221,7 @@ namespace sp::engine
             return static_cast<const RE::BSLightingShaderMaterialGlowmap*>(a_material)->glowTexture.get();
         }
 
-        void AddMesh(RE::BSGeometry* a_geometry, RE::FormID a_refId, const ModelUse& a_use, std::vector<GlowMesh>& a_glow)
+        void AddMesh(RE::BSGeometry* a_geometry, RE::FormID a_refId, const ModelUse& a_use, MeshScan& a_scan)
         {
             auto* tri = a_geometry->AsTriShape();
             if (!tri || a_geometry->AsDynamicTriShape() || !(a_geometry->worldBound.radius >= kMinMeshRadius))
@@ -220,21 +247,21 @@ namespace sp::engine
             }
             if (rd.skinInstance)
             {
-                ++g_scan.skinned;
+                ++a_scan.stats.skinned;
                 return;
             }
             const auto* alpha = rd.alphaProperty.get();
             const bool cutout = alpha && alpha->GetAlphaTesting();
             if (alpha && alpha->GetAlphaBlending())
             {
-                ++g_scan.clear;
+                ++a_scan.stats.clear;
                 return;
             }
             // Part that the game draws invisible or semi-transparent just through the material
             // opacity. Mods use invisible boxes like this as click areas.
             if (material && !(material->materialAlpha >= kSolidOpacity))
             {
-                ++g_scan.faded;
+                ++a_scan.stats.faded;
                 return;
             }
 
@@ -245,7 +272,7 @@ namespace sp::engine
             const auto stride = static_cast<std::uint32_t>(std::bit_cast<std::uint64_t>(rd.rendererData->vertexDesc) & 0xF) * 4;
             if (!vb || !ib || stride < 12 || counts.triangleCount == 0 || counts.vertexCount == 0)
             {
-                ++g_scan.badBuffer;
+                ++a_scan.stats.badBuffer;
                 return;
             }
             D3D11_BUFFER_DESC vd{};
@@ -256,7 +283,7 @@ namespace sp::engine
             if (vd.ByteWidth < counts.vertexCount * stride || id.ByteWidth < indexCount * 2u || !(vd.BindFlags & D3D11_BIND_VERTEX_BUFFER) ||
                 !(id.BindFlags & D3D11_BIND_INDEX_BUFFER))
             {
-                ++g_scan.badBuffer;
+                ++a_scan.stats.badBuffer;
                 return;
             }
 
@@ -290,7 +317,7 @@ namespace sp::engine
                 const float mult = property->emissiveMult;
                 if (GlowMesh g{ m, { color.red * mult, color.green * mult, color.blue * mult } }; SetTexture(g.mesh, desc, *material, glow))
                 {
-                    a_glow.push_back(std::move(g));
+                    a_scan.glow->push_back(std::move(g));
                 }
             }
             if (!a_use.casts)
@@ -306,17 +333,17 @@ namespace sp::engine
                 if (!a_use.cutouts || property->flags.any(Flag::kTreeAnim) || (test != kGreater && test != kGreaterEqual) || !material ||
                     !SetTexture(m, desc, *material, material->diffuseTexture.get()))
                 {
-                    ++g_scan.clear;
+                    ++a_scan.stats.clear;
                     return;
                 }
                 m.alphaCut = static_cast<float>(alpha->alphaThreshold) / 255.f;
                 HashIn(out.hash, reinterpret_cast<std::uintptr_t>(TextureView(m)));
-                ++g_scan.cutout;
+                ++a_scan.stats.cutout;
             }
-            g_meshes.push_back(std::move(out));
+            a_scan.meshes.push_back(std::move(out));
         }
 
-        void AddObject(RE::NiAVObject* a_object, RE::FormID a_refId, const ModelUse& a_use, std::vector<GlowMesh>& a_glow, int a_depth = 0)
+        void AddObject(RE::NiAVObject* a_object, RE::FormID a_refId, const ModelUse& a_use, MeshScan& a_scan, int a_depth = 0)
         {
             if (!a_object || a_depth > 32 || a_object->GetAppCulled())
             {
@@ -324,7 +351,7 @@ namespace sp::engine
             }
             if (auto* geometry = a_object->AsGeometry())
             {
-                AddMesh(geometry, a_refId, a_use, a_glow);
+                AddMesh(geometry, a_refId, a_use, a_scan);
                 return;
             }
             auto* node = a_object->AsNode();
@@ -338,46 +365,103 @@ namespace sp::engine
                 // Only the visible child (open/closed door, harvested plant...).
                 if (sw->index >= 0 && static_cast<std::uint32_t>(sw->index) < children.size())
                 {
-                    AddObject(children[static_cast<std::uint16_t>(sw->index)].get(), a_refId, a_use, a_glow, a_depth + 1);
+                    AddObject(children[static_cast<std::uint16_t>(sw->index)].get(), a_refId, a_use, a_scan, a_depth + 1);
                 }
                 return;
             }
             for (auto& child : children)
             {
-                AddObject(child.get(), a_refId, a_use, a_glow, a_depth + 1);
+                AddObject(child.get(), a_refId, a_use, a_scan, a_depth + 1);
             }
         }
 
-        void RefreshMeshes(RE::TESObjectCELL* a_cell, const RE::NiPoint3& a_eye)
+        // Lists what to scan. The cell lock is held only during this, not for the whole scan.
+        void StartScan(RE::TESObjectCELL* a_cell, const RE::NiPoint3& a_eye)
         {
-            const auto start = Clock::now();
-            g_meshes.clear();
-            g_scan = {};
-            auto glow = std::make_shared<std::vector<GlowMesh>>();
+            auto& scan = g_scanJob.emplace();
             a_cell->ForEachReferenceInRange(a_eye, kGlowRange, [&](RE::TESObjectREFR* a_ref) {
-                if (a_ref && a_ref->Is(RE::FormType::Reference) && !a_ref->IsDisabled() && !a_ref->IsMarkedForDeletion())
+                if (a_ref && a_ref->Is(RE::FormType::Reference))
                 {
-                    auto* base = a_ref->GetBaseObject();
-                    auto* node = a_ref->Get3D();
                     // Far from the player only windows matter, and they are static objects.
+                    const auto* base = a_ref->GetBaseObject();
                     const bool close = a_ref->GetPosition().GetDistance(a_eye) <= kSearchRange;
-                    if (base && node && !base->Is(RE::FormType::Light) && (close || base->Is(RE::FormType::Static)))
+                    if (base && !base->Is(RE::FormType::Light) && (close || base->Is(RE::FormType::Static)))
                     {
-                        auto use = UseOf(base);
-                        use.casts = use.casts && close;
-                        if (use.scan)
-                        {
-                            AddObject(node, a_ref->GetFormID(), use, *glow);
-                        }
+                        scan.queue.push_back({ a_ref->GetFormID(), close });
                     }
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
             });
-            g_glow = std::move(glow);
-            ++g_meshVersion;
-            g_scan.ms = std::chrono::duration<float, std::milli>(Clock::now() - start).count();
+            scan.meshes.reserve(g_meshes.size());
+        }
 
-            // No normal in the ambient light yet: constant column of the DALC matrix.
+        void ScanObject(const RE::TESObjectCELL* a_cell, const MeshScan::Item& a_item, MeshScan& a_scan)
+        {
+            // It may have been deleted, disabled or moved to another cell since it was listed.
+            auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_item.id);
+            if (!ref || !ref->Is(RE::FormType::Reference) || ref->IsDisabled() || ref->IsMarkedForDeletion() || ref->GetParentCell() != a_cell)
+            {
+                return;
+            }
+            auto* base = ref->GetBaseObject();
+            const RE::NiPointer<RE::NiAVObject> node(ref->Get3D());
+            if (!base || !node)
+            {
+                return;
+            }
+            auto use = UseOf(base);
+            use.casts = use.casts && a_item.close;
+            if (use.scan)
+            {
+                AddObject(node.get(), a_item.id, use, a_scan);
+            }
+        }
+
+        // Swaps the scene in one go, only when the scan is complete.
+        void FinishScan()
+        {
+            auto& scan = *g_scanJob;
+            std::uint64_t hash = 0xCBF29CE484222325ull;
+            for (const auto& m : scan.meshes)
+            {
+                HashIn(hash, m.refId);
+                HashIn(hash, m.hash);
+            }
+            g_meshes = std::move(scan.meshes);
+            g_glow = std::move(scan.glow);
+            g_scan = scan.stats;
+            g_scanJob.reset();
+            g_cellScanned = true;
+            if (hash != g_meshHash)
+            {
+                g_meshHash = hash;
+                ++g_meshVersion;  // if the scene is the same, the lists of the flames are still valid
+            }
+        }
+
+        void ContinueScan(const RE::TESObjectCELL* a_cell)
+        {
+            const auto start = Clock::now();
+            auto& scan = *g_scanJob;
+            auto spent = Clock::duration::zero();
+            while (scan.next < scan.queue.size() && (!g_cellScanned || spent < kScanSlice))
+            {
+                ScanObject(a_cell, scan.queue[scan.next++], scan);
+                spent = Clock::now() - start;
+            }
+            const float ms = std::chrono::duration<float, std::milli>(spent).count();
+            scan.stats.ms += ms;
+            scan.stats.peak = std::max(scan.stats.peak, ms);
+            ++scan.stats.slices;
+            if (scan.next >= scan.queue.size())
+            {
+                FinishScan();
+            }
+        }
+
+        // No normal in the ambient light yet: constant column of the DALC matrix.
+        void RefreshAmbient(RE::TESObjectCELL* a_cell)
+        {
             const auto amb = ResolveCellAmbient(a_cell);
             if (amb.valid)
             {
@@ -648,8 +732,8 @@ namespace sp::engine
         }
 
         // Position and range of the map in steps: what is left of the flicker does not force
-        // the map to be redrawn.
-        void UpdateSlot(Slot& a_slot, const Flame& a_flame)
+        // the map to be redrawn. a_lists: how many lists still fit in this frame.
+        void UpdateSlot(Slot& a_slot, const Flame& a_flame, int& a_lists)
         {
             const auto& l = a_flame.light;
             const bool moved = !a_slot.geometry || Length(Sub(l.position, a_slot.position)) > kLightStep;
@@ -663,8 +747,10 @@ namespace sp::engine
             {
                 a_slot.range = reach * 1.12f;
             }
-            if (moved || resized || a_slot.meshVersion != g_meshVersion)
+            const bool outdated = !moved && !resized && a_slot.meshVersion != g_meshVersion && a_lists > 0;
+            if (moved || resized || outdated)
             {
+                a_lists -= outdated;  // a moving light does not use up the others' turn
                 UpdateGeometry(a_slot, a_flame);
             }
         }
@@ -706,7 +792,7 @@ namespace sp::engine
             for (std::size_t i = 0; i < std::min(a_max, a_ranked.size()) && next.size() < a_max; ++i)
             {
                 const auto id = a_ranked[i].light->stableId;
-                if (next.contains(id))
+                if (next.contains(id) || std::popcount(used) >= static_cast<int>(core::kMaxLights))
                 {
                     continue;
                 }
@@ -752,8 +838,8 @@ namespace sp::engine
             logger::info("Sombra: {} de {} chamas projetam, {} outras luzes, {} salas | ambiente=({:.3f}, {:.3f}, {:.3f}) peso={:.2f}",
                 a_casters.size(), a_flames, a_fills.size(), g_roomBits.size(), g_ambient.x, g_ambient.y, g_ambient.z,
                 IntensityOf(g_user.Strength()).ambientWeight);
-            logger::info("  modelos: {} pecas em {:.2f} ms ({} com recorte), {} com brilho | de fora: {} animadas, {} transparentes ou plantas, {} invisiveis, {} com buffer inesperado",
-                g_meshes.size(), g_scan.ms, g_scan.cutout, g_glow ? g_glow->size() : 0, g_scan.skinned, g_scan.clear, g_scan.faded, g_scan.badBuffer);
+            logger::info("  modelos: {} pecas em {:.2f} ms (em {} quadros, pior {:.2f} ms; {} com recorte), {} com brilho | de fora: {} animadas, {} transparentes ou plantas, {} invisiveis, {} com buffer inesperado",
+                g_meshes.size(), g_scan.ms, g_scan.slices, g_scan.peak, g_scan.cutout, g_glow ? g_glow->size() : 0, g_scan.skinned, g_scan.clear, g_scan.faded, g_scan.badBuffer);
             for (const auto& c : a_casters)
             {
                 const auto& l = *c.light;
@@ -809,6 +895,9 @@ namespace sp::engine
             g_roomBits.clear();
             g_ambient = {};
             g_nextMeshRefresh = {};
+            g_scanJob.reset();
+            g_meshHash = 0;
+            g_cellScanned = false;
         }
 
         void Update()
@@ -836,11 +925,18 @@ namespace sp::engine
                 g_cellId = cell->GetFormID();
                 ClearCell();
             }
-            if (now >= g_nextMeshRefresh)
+            // Start a new scan only after every flame has used the previous one.
+            const bool behind = std::ranges::any_of(g_slots, [](const auto& s) { return s.second.meshVersion != g_meshVersion; });
+            if (!g_scanJob && !behind && now >= g_nextMeshRefresh)
             {
                 g_nextMeshRefresh = now + kMeshRefresh;
-                RefreshMeshes(cell, pos);
+                StartScan(cell, pos);
+                RefreshAmbient(cell);
                 RefreshRooms();
+            }
+            if (g_scanJob)
+            {
+                ContinueScan(cell);
             }
 
             std::vector<LightSnapshot> top;
@@ -854,7 +950,7 @@ namespace sp::engine
             std::vector<LightSnapshot> flameLights;
             for (const auto& l : lit)
             {
-                if (Length(Sub(l.position, eye)) - l.radius > kLightRange)
+                if (!(Length(Sub(l.position, eye)) - l.radius <= kLightRange))  // written this way, an invalid (NaN) position is dropped too
                 {
                     continue;
                 }
@@ -901,11 +997,16 @@ namespace sp::engine
             f.epsilon = g_cfg.shadow.epsilon;
             f.budgetMs = !g_user.protection ? 0.f : g_cfg.performance.budgetMsGpu > 0.f ? g_cfg.performance.budgetMsGpu : config::kDefaultBudgetMs;
 
+            int lists = kListsPerUpdate;
             for (const auto& c : casters)
             {
+                if (f.casterCount >= f.casters.size())
+                {
+                    break;
+                }
                 const auto& l = *c.light;
                 auto& slot = g_slots.at(l.stableId);
-                UpdateSlot(slot, *c.flame);
+                UpdateSlot(slot, *c.flame, lists);
 
                 auto& out = f.casters[f.casterCount++];
                 out.id = l.stableId;
@@ -960,14 +1061,31 @@ namespace sp::engine
     void RequestShadowUpdate()
     {
         const auto* tasks = SKSE::GetTaskInterface();
-        if (!tasks || g_updatePending.exchange(true))
+        if (!tasks || g_failed || g_updatePending.exchange(true))
         {
             return;
         }
         tasks->AddTask([] {
-            Update();
+            const auto start = Clock::now();
+            // An exception escaping from here would crash the game.
+            try
+            {
+                Update();
+            }
+            catch (const std::exception& e)
+            {
+                logger::critical("Sombra: falha ao ler a cena ({}); sombras desligadas ate' reiniciar o jogo.", e.what());
+                g_failed = true;
+                Publish({});
+            }
+            g_updatePeakMs = std::max(g_updatePeakMs.load(), std::chrono::duration<float, std::milli>(Clock::now() - start).count());
             g_updatePending = false;
         });
+    }
+
+    float TakeUpdatePeakMs()
+    {
+        return g_updatePeakMs.exchange(0.f);
     }
 
     ShadowFrame CopyShadowFrame()

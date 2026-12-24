@@ -42,13 +42,15 @@ namespace sp::render
         void Create(ID3D11Device* a_dev);
         // Returns a measurement from a few frames ago, if it is ready.
         std::optional<float> Begin(ID3D11DeviceContext* a_ctx);
+        void MapsDone(ID3D11DeviceContext* a_ctx);  // end of the maps, start of the screen pass
         void End(ID3D11DeviceContext* a_ctx, std::uint32_t a_casters, std::uint32_t a_mapsRendered);
 
     private:
         struct Slot
         {
-            Microsoft::WRL::ComPtr<ID3D11Query> disjoint, begin, end;
+            Microsoft::WRL::ComPtr<ID3D11Query> disjoint, begin, middle, end;
             bool pending = false;
+            bool drewMaps = false;
         };
         std::optional<float> Collect(ID3D11DeviceContext* a_ctx, Slot& a_slot);
 
@@ -56,7 +58,8 @@ namespace sp::render
         std::size_t next_ = 0;
         bool ready_ = false;
         bool active_ = false;
-        std::vector<float> samples_;  // since the last log
+        std::vector<float> samples_;     // since the last log
+        std::vector<float> mapSamples_;  // same, only for frames that redrew maps
         std::uint32_t maps_ = 0;
         std::chrono::steady_clock::time_point nextLog_{};
     };
@@ -103,6 +106,7 @@ namespace sp::render
         Microsoft::WRL::ComPtr<ID3D11PixelShader> ps_;
         Microsoft::WRL::ComPtr<ID3D11PixelShader> smoothPs_;
         Microsoft::WRL::ComPtr<ID3D11Buffer> cb_;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> rawSampler_;
         Microsoft::WRL::ComPtr<ID3D11BlendState> blend_;
         Microsoft::WRL::ComPtr<ID3D11DepthStencilState> noDepth_;
         Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster_;

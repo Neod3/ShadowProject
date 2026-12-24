@@ -9,7 +9,8 @@ fireplaces project the shadows of furniture, walls and objects, in the right dir
 
 | Item | Notes |
 |---|---|
-| Skyrim AE **1.7.104** | The only version tested |
+| Skyrim **1.7.104** | Tested |
+| Skyrim **1.6.1170** and **1.5.97** | Same DLL, **not tested in game yet**. Use the SKSE64, Address Library and Community Shaders builds made for your game version |
 | SKSE64 matching your game version | Required |
 | Address Library for SKSE Plugins | Required |
 | Community Shaders **2.0.8** | Required; this is the version tested |
@@ -48,7 +49,7 @@ Open the SKSE Menu Framework menu and go to **Shadow Projector > Settings**.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Shadows enabled | On | Turns the shadows on and off. Also on the **NUMPAD 8** key |
+| Shadows enabled | On | Turns the shadows on and off. The **NUMPAD 8** key does the same, but only until you close the game |
 | Style | Bold | **Bold:** clearly visible, also under beds and tables. **Natural:** follows the light of each flame, softer far from it |
 | Strength | 100% | From 0 to 200%, separate for each style |
 | Edge softness | 35% | Lower = sharper edge. Higher = softer edge |

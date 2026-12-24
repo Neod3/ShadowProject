@@ -109,6 +109,14 @@ namespace sp::config
     [[nodiscard]] UserSettings GetUserSettings();
     void SetUserSettings(const UserSettings& settings);
 
+    // Shadows on or off right now. The key only lasts until the game closes and never goes to
+    // the JSON; the choice that stays is UserSettings::shadows, in the menu.
+    [[nodiscard]] bool ShadowsEnabled();
+    // The key: flips the state and returns the new one.
+    bool ToggleShadows();
+    // The choice made in the menu applies again.
+    void ResetShadowToggle();
+
     // Writes the settings in use to the JSON; the rest of the file is left as is.
     // false: not saved (reason in the log).
     bool SaveUserSettings();

@@ -59,10 +59,16 @@ namespace sp::ui
             auto now = before;
             bool save = false;  // slider: saves only when released
 
-            save |= g_api.Checkbox("Shadows enabled", &now.shadows);
-            Hint("Also on the keyboard: NUMPAD 8.");
+            bool shadows = config::ShadowsEnabled();
+            bool chosen = g_api.Checkbox("Shadows enabled", &shadows);
+            if (chosen)
+            {
+                now.shadows = shadows;
+                save = true;
+            }
+            Hint("NUMPAD 8 also turns them on and off, but only until you close the game.");
 
-            g_api.BeginDisabled(!now.shadows);
+            g_api.BeginDisabled(!shadows);
 
             g_api.SeparatorText("Style");
             if (g_api.RadioButton("Bold", now.style == config::ShadowStyle::kMarked))
@@ -112,11 +118,16 @@ namespace sp::ui
             if (g_api.Button("Restore defaults", {}))
             {
                 now = {};
+                chosen = true;
                 save = true;
             }
             if (now != before)
             {
                 config::SetUserSettings(now);
+            }
+            if (chosen)
+            {
+                config::ResetShadowToggle();
             }
             if (save)
             {

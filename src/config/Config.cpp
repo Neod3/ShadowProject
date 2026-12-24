@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <initializer_list>
+#include <optional>
 #include <type_traits>
 
 namespace sp::config
@@ -145,6 +146,7 @@ namespace sp::config
 
         std::mutex g_userLock;
         UserSettings g_user;
+        std::optional<bool> g_toggle;  // set by the key; empty = follow the menu
 
         // Two decimals, in double: 0.35 is written as 0.35, not 0.3499999940395355.
         [[nodiscard]] double Rounded(float a_value)
@@ -231,9 +233,28 @@ namespace sp::config
         g_user = settings;
     }
 
+    bool ShadowsEnabled()
+    {
+        std::scoped_lock lock(g_userLock);
+        return g_toggle.value_or(g_user.shadows);
+    }
+
+    bool ToggleShadows()
+    {
+        std::scoped_lock lock(g_userLock);
+        g_toggle = !g_toggle.value_or(g_user.shadows);
+        return *g_toggle;
+    }
+
+    void ResetShadowToggle()
+    {
+        std::scoped_lock lock(g_userLock);
+        g_toggle.reset();
+    }
+
     bool SaveUserSettings()
     {
-        static std::mutex fileLock;  // the menu and the key may save at the same time
+        static std::mutex fileLock;  // one save at a time
         std::scoped_lock lock(fileLock);
         const auto user = GetUserSettings();
         try

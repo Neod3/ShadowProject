@@ -13,8 +13,10 @@ if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 endif()
 
 # ── Target runtime ────────────────────────────────────────────────────────────
+# One DLL for Skyrim 1.5.97 (SE), 1.6.1170 and 1.7.104 (AE): CommonLib detects the
+# version when the game starts and uses its addresses.
 set(ENABLE_SKYRIM_AE ON  CACHE BOOL "" FORCE)
-set(ENABLE_SKYRIM_SE OFF CACHE BOOL "" FORCE)
+set(ENABLE_SKYRIM_SE ON  CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_VR OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTS      OFF CACHE BOOL "" FORCE)
 

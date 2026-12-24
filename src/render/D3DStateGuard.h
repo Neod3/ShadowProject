@@ -4,7 +4,7 @@
 //     unbind slots 1..7);
 //   - N viewports (up to 16);
 //   - VS/PS/GS/HS/DS (the pass turns GS/HS/DS off before drawing);
-//   - SRVs t0..t4, sampler s0 and constant buffer b0 of the PS; CB b0 of the VS;
+//   - SRVs t0..t5, samplers s0/s1 and constant buffer b0 of the PS; CB b0 of the VS;
 //   - vertex buffers 0 and 1.
 //
 // Usage: { D3DStateGuard guard(ctx); ...binds and Draw...; } The destructor restores
@@ -34,7 +34,7 @@ namespace sp::render
             ctx_->RSGetViewports(&viewportCount_, viewports_);
 
             ctx_->PSGetShaderResources(0, kSrvCount, psSrvs_[0].GetAddressOf());
-            ctx_->PSGetSamplers(0, 1, psSampler_.GetAddressOf());
+            ctx_->PSGetSamplers(0, kSamplerCount, psSamplers_[0].GetAddressOf());
             ctx_->PSGetConstantBuffers(0, 1, psCb_.GetAddressOf());
             ctx_->VSGetConstantBuffers(0, 1, vsCb_.GetAddressOf());
 
@@ -56,8 +56,10 @@ namespace sp::render
             {
                 return;
             }
-            // SRVs first: if the depth is bound as an SRV in the PS, binding the DSV again
-            // before releasing the SRV causes a read/write conflict.
+            // Nothing may be bound for reading and writing at the same time, not even briefly:
+            // D3D would unbind one side. Release our targets, restore the SRVs and only then
+            // restore the game's targets.
+            ctx_->OMSetRenderTargets(0, nullptr, nullptr);
             ID3D11ShaderResourceView* srvs[kSrvCount];
             for (UINT i = 0; i < kSrvCount; ++i)
             {
@@ -80,8 +82,8 @@ namespace sp::render
                 ctx_->RSSetViewports(viewportCount_, viewports_);
             }
 
-            ID3D11SamplerState* sampler = psSampler_.Get();
-            ctx_->PSSetSamplers(0, 1, &sampler);
+            ID3D11SamplerState* samplers[kSamplerCount]{ psSamplers_[0].Get(), psSamplers_[1].Get() };
+            ctx_->PSSetSamplers(0, kSamplerCount, samplers);
             ID3D11Buffer* psCb = psCb_.Get();
             ctx_->PSSetConstantBuffers(0, 1, &psCb);
             ID3D11Buffer* vsCb = vsCb_.Get();
@@ -105,7 +107,8 @@ namespace sp::render
 
     private:
         static constexpr UINT kRtvCount = D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;  // 8
-        static constexpr UINT kSrvCount = 5;
+        static constexpr UINT kSrvCount = 6;
+        static constexpr UINT kSamplerCount = 2;
         static constexpr UINT kVbCount = 2;
 
         static_assert(sizeof(Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>) == sizeof(void*),
@@ -127,7 +130,7 @@ namespace sp::render
         D3D11_VIEWPORT viewports_[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
 
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> psSrvs_[kSrvCount];
-        Microsoft::WRL::ComPtr<ID3D11SamplerState> psSampler_;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> psSamplers_[kSamplerCount];
         Microsoft::WRL::ComPtr<ID3D11Buffer> psCb_;
         Microsoft::WRL::ComPtr<ID3D11Buffer> vsCb_;
 
