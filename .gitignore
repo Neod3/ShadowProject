@@ -1,0 +1,21 @@
+# Build
+/build/
+/out/
+/vcpkg_installed/
+/lib/commonlibsse-ng/
+CMakeUserPresets.json
+*.user
+.vs/
+
+# Local notes and leftovers, not part of the project
+/.serena/
+/entrega/
+/cd
+/check.py
+/patch.py
+/compilou.txt
+/GUIA.md
+/ShadowProjector-*.zip
+
+# Files from other mods
+/True Light*.json
